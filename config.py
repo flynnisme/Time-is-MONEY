@@ -11,7 +11,8 @@ DEFAULT_CONFIG = {
     "items": [],
     "display": {
         "decimal_places": 2,
-        "opacity": 0.85,
+        "theme": "apple",
+        "opacity": 1.0,
         "font_opacity": 1.0,
         "font_color": "#d8c3a5",
         "font_scale": 1.0,
@@ -26,8 +27,8 @@ DEFAULT_CONFIG = {
 }
 
 ITEM_DEFAULTS = {
-    "income": {},
-    "expense": {},
+    "income": {"frequency": "month", "range_type": "all"},
+    "expense": {"frequency": "month", "range_type": "all"},
 }
 
 ITEM_KINDS = {
@@ -36,9 +37,17 @@ ITEM_KINDS = {
 }
 
 ITEM_PERIODS = {
+    "day": "每天",
     "week": "每周",
     "month": "每月",
+    "quarter": "每季度",
     "year": "每年",
+}
+
+ITEM_RANGE_TYPES = {
+    "all": "全部周期",
+    "workdays": "工作日",
+    "holidays": "节假日",
 }
 
 
@@ -84,7 +93,7 @@ class ConfigManager:
         item_id = uuid.uuid4().hex[:8]
         item = {
             "id": item_id,
-            "type": item_type,
+            "kind": item_type,
             "name": name,
             "amount": amount,
             "enabled": True,

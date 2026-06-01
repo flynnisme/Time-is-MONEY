@@ -3,22 +3,94 @@
 from datetime import datetime
 import ctypes
 import os
+import time
 import tkinter as tk
 from tkinter import font as tkfont
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 
 TRANSPARENT_COLOR = "#010203"
-PANEL_COLOR = "#3f4a56"
-BORDER_COLOR = "#7d8fa3"
-VALUE_COLOR = "#d8c3a5"
-TITLE_COLOR = "#b5bec8"
-ACCENT_COLOR = "#a9bfa8"
-BTN_FG = "#b5bec8"
-BTN_HOVER = "#566474"
-BTN_CLOSE_HOVER = "#5a4650"
-BTN_CLOSE_FG = "#d8c3a5"
+STATUS_TEXT_COLOR = "#9AA8B8"
+STATUS_DOT_COLOR = "#7FAFC8"
+DEFAULT_VALUE_COLOR = "#d8c3a5"
+
+# ── Theme System ──────────────────────────────────────────────────────
+THEMES = {
+    "apple": {
+        "panel": "#1c1c1e",
+        "border": "#48484a",
+        "value": DEFAULT_VALUE_COLOR,
+        "title": "#aeaeb2",
+        "accent": "#30d158",
+        "btn_fg": "#8e8e93",
+        "btn_hover": "#3a3a3c",
+        "btn_close_hover": "#ff453a",
+        "btn_close_fg": "#ffffff",
+        "topmost_active": "#0a84ff",
+    },
+    "dark": {
+        "panel": "#1c1c1e",
+        "border": "#38383a",
+        "value": "#f5f5f7",
+        "title": "#98989d",
+        "accent": "#30d158",
+        "btn_fg": "#98989d",
+        "btn_hover": "#3a3a3c",
+        "btn_close_hover": "#ff453a",
+        "btn_close_fg": "#ffffff",
+        "topmost_active": "#0a84ff",
+    },
+    "light": {
+        "panel": "#f2f2f7",
+        "border": "#c7c7cc",
+        "value": "#1c1c1e",
+        "title": "#636366",
+        "accent": "#34c759",
+        "btn_fg": "#8e8e93",
+        "btn_hover": "#d1d1d6",
+        "btn_close_hover": "#ff3b30",
+        "btn_close_fg": "#ffffff",
+        "topmost_active": "#007aff",
+    },
+    "blue": {
+        "panel": "#1c2533",
+        "border": "#2d4a6f",
+        "value": "#e8f0fe",
+        "title": "#7bafd4",
+        "accent": "#4fc3f7",
+        "btn_fg": "#7bafd4",
+        "btn_hover": "#2d4a6f",
+        "btn_close_hover": "#ff5252",
+        "btn_close_fg": "#ffffff",
+        "topmost_active": "#4fc3f7",
+    },
+    "warm": {
+        "panel": "#2c2220",
+        "border": "#4a3632",
+        "value": "#f5e6d3",
+        "title": "#b89a85",
+        "accent": "#ff9800",
+        "btn_fg": "#b89a85",
+        "btn_hover": "#4a3632",
+        "btn_close_hover": "#ff5252",
+        "btn_close_fg": "#ffffff",
+        "topmost_active": "#ff9800",
+    },
+}
+
+DEFAULT_THEME = "apple"
+
+PANEL_COLOR = THEMES[DEFAULT_THEME]["panel"]
+BORDER_COLOR = THEMES[DEFAULT_THEME]["border"]
+VALUE_COLOR = THEMES[DEFAULT_THEME]["value"]
+TITLE_COLOR = THEMES[DEFAULT_THEME]["title"]
+ACCENT_COLOR = THEMES[DEFAULT_THEME]["accent"]
+BTN_FG = THEMES[DEFAULT_THEME]["btn_fg"]
+BTN_HOVER = THEMES[DEFAULT_THEME]["btn_hover"]
+BTN_CLOSE_HOVER = THEMES[DEFAULT_THEME]["btn_close_hover"]
+BTN_CLOSE_FG = THEMES[DEFAULT_THEME]["btn_close_fg"]
+
 TOPMOST_SVG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon", "置顶.svg")
 
 DEFAULT_WIDTH = 340
@@ -26,7 +98,11 @@ MIN_WIDTH = 280
 MAX_WIDTH = 900
 DEFAULT_HEIGHT = 86
 MIN_HEIGHT = 72
-MAX_HEIGHT = 420
+MAX_HEIGHT = 900
+
+SHADOW_SIZE = 12
+SHADOW_BLUR = 8
+WINDOW_RADIUS = 14
 
 
 class FloatingWindow(tk.Toplevel):
@@ -38,6 +114,12 @@ class FloatingWindow(tk.Toplevel):
 
         self._drag_x = 0
         self._drag_y = 0
+        self._drag_active = False
+        self._resize_active = False
+        self._bg_draw_job = None
+        self._last_bg_size = None
+        self._rounded_size = None
+        self._last_auto_fit_at = 0.0
         self._resize_x = 0
         self._resize_y = 0
         self._resize_width = DEFAULT_WIDTH
@@ -54,9 +136,12 @@ class FloatingWindow(tk.Toplevel):
         self._overview_open = False
         self._income_details_open = False
         self._expense_details_open = False
+        self._detail_rows = {}
+        self._theme_colors = {}
 
         display = self.config.get_display()
-        self._background_opacity = self._clamp_float(display.get("opacity", 0.85), 0.05, 1.0)
+        self._theme_name = display.get("theme", DEFAULT_THEME)
+        self._background_opacity = 1.0
         self._font_opacity = self._clamp_float(display.get("font_opacity", 1.0), 0.15, 1.0)
         self._font_color = display.get("font_color", VALUE_COLOR)
         self._always_on_top = bool(display.get("always_on_top", True))
@@ -67,6 +152,7 @@ class FloatingWindow(tk.Toplevel):
         self._expanded_height = self._window_height
 
         self._setup_windows()
+        self._apply_theme(self._theme_name, save=False)
         self._build_background()
         self._build_ui()
         self._restore_position()
@@ -81,10 +167,10 @@ class FloatingWindow(tk.Toplevel):
             window.attributes("-topmost", self._always_on_top)
             window.resizable(False, False)
 
-        self._bg_window.configure(bg=BORDER_COLOR)
-        self.configure(bg=TRANSPARENT_COLOR)
+        self._bg_window.configure(bg=TRANSPARENT_COLOR)
+        self.configure(bg=PANEL_COLOR)
         try:
-            self.attributes("-transparentcolor", TRANSPARENT_COLOR)
+            self._bg_window.attributes("-transparentcolor", TRANSPARENT_COLOR)
         except tk.TclError:
             pass
 
@@ -123,85 +209,134 @@ class FloatingWindow(tk.Toplevel):
             pass
 
     def _build_background(self):
-        self._bg_shell = tk.Frame(self._bg_window, bg=BORDER_COLOR, bd=0, padx=1, pady=1)
-        self._bg_shell.pack(fill=tk.BOTH, expand=True)
-        self._bind_drag(self._bg_shell)
-        self._bg_panel = tk.Frame(self._bg_shell, bg=PANEL_COLOR, bd=0)
-        self._bg_panel.pack(fill=tk.BOTH, expand=True)
-        self._bind_drag(self._bg_panel)
-        self._bg_accent = tk.Frame(self._bg_panel, width=4, bg=ACCENT_COLOR)
-        self._bg_accent.pack(side=tk.LEFT, fill=tk.Y)
-        self._bind_drag(self._bg_accent)
+        self._bg_canvas = tk.Canvas(
+            self._bg_window,
+            bg=TRANSPARENT_COLOR,
+            highlightthickness=0,
+            bd=0,
+        )
+        self._bg_canvas.pack(fill=tk.BOTH, expand=True)
+        self._bg_photo = None
+        self._bg_window.bind("<Configure>", self._on_bg_resize)
+        self.after(10, self._draw_bg)
+
+    def _on_bg_resize(self, _event=None):
+        if self._bg_draw_job is not None:
+            self.after_cancel(self._bg_draw_job)
+        self._bg_draw_job = self.after(35, self._draw_bg)
+
+    def _draw_bg(self, force=False):
+        self._bg_draw_job = None
+        if not hasattr(self, "_bg_canvas") or not self._bg_canvas.winfo_exists():
+            return
+        w = self._bg_canvas.winfo_width()
+        h = self._bg_canvas.winfo_height()
+        if w < 10 or h < 10:
+            return
+        if not force and self._last_bg_size == (w, h):
+            return
+        self._last_bg_size = (w, h)
+
+        pad = SHADOW_SIZE
+        r = WINDOW_RADIUS
+        scale = 2
+
+        # Canvas includes shadow padding on all sides
+        sw, sh = w * scale, h * scale
+        sr = r * scale
+        sp = pad * scale  # shadow padding in scaled coords
+
+        fill_rgb = self._hex_to_rgb(PANEL_COLOR)
+        border_rgb = self._hex_to_rgb(BORDER_COLOR)
+
+        # Step 1: draw shadow (blurred dark rounded rect behind panel)
+        shadow_img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shadow_img)
+        sd.rounded_rectangle(
+            [sp, sp, sw - sp, sh - sp],
+            radius=sr,
+            fill=(0, 0, 0, 120),
+        )
+        shadow_img = shadow_img.filter(ImageFilter.GaussianBlur(radius=SHADOW_BLUR * scale))
+
+        # Step 2: draw panel (rounded rect on top of shadow)
+        panel_img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(panel_img)
+        pd.rounded_rectangle(
+            [sp, sp, sw - sp - 1, sh - sp - 1],
+            radius=sr,
+            fill=fill_rgb + (255,),
+            outline=border_rgb + (100,),
+            width=scale,
+        )
+
+        # Step 3: composite shadow + panel onto transparent base
+        combined = Image.alpha_composite(shadow_img, panel_img)
+        resized = combined.resize((w, h), Image.LANCZOS)
+
+        base = Image.new("RGB", (w, h), self._hex_to_rgb(TRANSPARENT_COLOR))
+        base.paste(resized, (0, 0), resized)
+
+        self._bg_photo = ImageTk.PhotoImage(base)
+        self._bg_canvas.delete("all")
+        self._bg_canvas.create_image(0, 0, image=self._bg_photo, anchor="nw")
 
     def _build_ui(self):
-        self._main_frame = tk.Frame(self, bg=TRANSPARENT_COLOR, bd=0, highlightthickness=0)
+        # Make entire foreground window draggable
+        self._bind_drag(self)
+        self._main_frame = tk.Frame(self, bg=PANEL_COLOR, bd=0, highlightthickness=0)
         self._main_frame.pack(fill=tk.BOTH, expand=True)
         self._bind_drag(self._main_frame)
 
-        accent_space = tk.Frame(self._main_frame, width=4, bg=TRANSPARENT_COLOR)
-        accent_space.pack(side=tk.LEFT, fill=tk.Y)
-        self._bind_drag(accent_space)
-
-        controls = tk.Frame(self._main_frame, bg=TRANSPARENT_COLOR)
-        controls.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 8), pady=7)
+        controls = tk.Frame(self._main_frame, bg=PANEL_COLOR)
+        controls.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 6), pady=(6, 5))
+        top_controls = tk.Frame(controls, bg=PANEL_COLOR)
+        top_controls.pack(side=tk.TOP)
+        bottom_controls = tk.Frame(controls, bg=PANEL_COLOR)
+        bottom_controls.pack(side=tk.BOTTOM, anchor="se")
 
         self._load_topmost_icons()
         self._btn_topmost = self._make_button(
-            controls,
+            top_controls,
             "",
             self._toggle_always_on_top,
             image=self._topmost_icon_on,
         )
-        self._btn_settings = self._make_button(controls, "⚙", self._open_settings)
-        self._opacity_slider = self._make_opacity_slider(controls)
-        self._btn_minimize = self._make_button(controls, "−", self._minimize)
+        self._btn_settings = self._make_button(bottom_controls, "⚙", self._open_settings)
+        self._btn_minimize = self._make_button(top_controls, "−", self._minimize)
         self._btn_close = self._make_button(
-            controls,
+            top_controls,
             "×",
             self._on_close,
             hover_bg=BTN_CLOSE_HOVER,
             hover_fg=BTN_CLOSE_FG,
         )
-        self._btn_topmost.grid(row=0, column=0, padx=1, pady=1)
-        self._btn_settings.grid(row=0, column=1, padx=1, pady=1)
-        self._opacity_slider.grid(row=1, column=0, columnspan=2, padx=1, pady=3)
-        self._btn_minimize.grid(row=2, column=0, padx=1, pady=1)
-        self._btn_close.grid(row=2, column=1, padx=1, pady=1)
+        self._btn_topmost.pack(side=tk.LEFT, padx=1)
+        self._btn_minimize.pack(side=tk.LEFT, padx=1)
+        self._btn_close.pack(side=tk.LEFT, padx=1)
+        self._btn_settings.pack(side=tk.LEFT, padx=1)
 
-        self._resize_handle = tk.Label(
-            self._main_frame,
-            text="↘",
-            font=("Segoe UI", 10, "bold"),
-            fg="#d7dee7",
-            bg=TRANSPARENT_COLOR,
-            width=2,
+        self._resize_handle = tk.Canvas(
+            top_controls,
+            width=20, height=20,
+            bg=PANEL_COLOR,
+            highlightthickness=0, bd=0,
             cursor="size_nw_se",
         )
-        self._resize_handle.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 4))
+        self._draw_resize_handle()
+        self._resize_handle.pack(side=tk.LEFT, padx=1)
         self._resize_handle.bind("<Button-1>", self._on_resize_start)
         self._resize_handle.bind("<B1-Motion>", self._on_resize_move)
+        self._resize_handle.bind("<ButtonRelease-1>", self._on_resize_end)
         self._resize_handle.bind("<Double-Button-1>", self._reset_auto_size)
 
-        content = tk.Frame(self._main_frame, bg=TRANSPARENT_COLOR)
-        content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(14, 10), pady=10)
+        content = tk.Frame(self._main_frame, bg=PANEL_COLOR)
+        content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(18, 10), pady=12)
         self._bind_drag(content)
 
-        top_row = tk.Frame(content, bg=TRANSPARENT_COLOR)
+        top_row = tk.Frame(content, bg=PANEL_COLOR)
         top_row.pack(fill=tk.X)
         self._bind_drag(top_row)
-
-        self._drag_handle = tk.Label(
-            top_row,
-            text="移动",
-            font=("Microsoft YaHei UI", 8),
-            fg="#3f4a56",
-            bg="#b5bec8",
-            padx=6,
-            pady=1,
-            cursor="fleur",
-        )
-        self._drag_handle.pack(side=tk.LEFT, padx=(0, 8))
-        self._bind_drag(self._drag_handle)
 
         self._label = tk.Label(
             top_row,
@@ -212,14 +347,24 @@ class FloatingWindow(tk.Toplevel):
         self._label.pack(side=tk.LEFT)
         self._bind_drag(self._label)
 
-        self._status = tk.Label(
+        self._status_dot = tk.Label(
             top_row,
-            text="● 实时",
+            text="●",
             font=("Microsoft YaHei UI", 8),
-            fg="#a9bfa8",
+            fg=STATUS_DOT_COLOR,
             bg=PANEL_COLOR,
         )
-        self._status.pack(side=tk.LEFT, padx=(10, 0))
+        self._status_dot.pack(side=tk.LEFT, padx=(10, 3))
+        self._bind_drag(self._status_dot)
+
+        self._status = tk.Label(
+            top_row,
+            text="实时",
+            font=("Microsoft YaHei UI", 8),
+            fg=STATUS_TEXT_COLOR,
+            bg=PANEL_COLOR,
+        )
+        self._status.pack(side=tk.LEFT)
         self._bind_drag(self._status)
 
         self._value_label = tk.Label(
@@ -271,7 +416,6 @@ class FloatingWindow(tk.Toplevel):
 
     def _bind_drag(self, widget):
         widget.bind("<Button-1>", self._on_drag_start)
-        widget.bind("<B1-Motion>", self._on_drag_move)
 
     def _make_button(self, parent, text, command, hover_bg=BTN_HOVER, hover_fg="#ffffff", width=2, image=None):
         options = {
@@ -279,7 +423,7 @@ class FloatingWindow(tk.Toplevel):
             "image": image,
             "font": ("Segoe UI Symbol", 12),
             "fg": BTN_FG,
-            "bg": TRANSPARENT_COLOR,
+            "bg": PANEL_COLOR,
             "cursor": "hand2",
             "padx": 2,
             "pady": 1,
@@ -287,10 +431,14 @@ class FloatingWindow(tk.Toplevel):
         if image is None:
             options.update({"width": width, "height": 1})
         btn = tk.Label(parent, **options)
-        btn.bind("<Button-1>", lambda _event, cmd=command: cmd())
+        btn.bind("<Button-1>", lambda _event, cmd=command: self._run_button_command(cmd))
         btn.bind("<Enter>", lambda _event, b=btn: b.configure(bg=hover_bg, fg=hover_fg))
-        btn.bind("<Leave>", lambda _event, b=btn: b.configure(bg=TRANSPARENT_COLOR, fg=BTN_FG))
+        btn.bind("<Leave>", lambda _event, b=btn: b.configure(bg=PANEL_COLOR, fg=BTN_FG))
         return btn
+
+    def _run_button_command(self, command):
+        command()
+        return "break"
 
     def _make_opacity_slider(self, parent):
         slider = tk.Canvas(
@@ -385,8 +533,17 @@ class FloatingWindow(tk.Toplevel):
         self._apply_size(height=target)
 
     def _render_detail_items(self, frame, items):
+        key = str(frame)
+        signature = tuple((item["id"], item["name"]) for item in items)
+        cached = self._detail_rows.get(key)
+        if cached and cached["signature"] == signature:
+            for amount_label, item in zip(cached["amount_labels"], items):
+                amount_label.configure(text=f"¥ {item['amount']:,.2f}")
+            return False
+
         for child in frame.winfo_children():
             child.destroy()
+        amount_labels = []
         if not items:
             tk.Label(
                 frame,
@@ -396,7 +553,8 @@ class FloatingWindow(tk.Toplevel):
                 bg=PANEL_COLOR,
                 anchor="w",
             ).pack(fill=tk.X)
-            return
+            self._detail_rows[key] = {"signature": signature, "amount_labels": amount_labels}
+            return True
         for item in items:
             row = tk.Frame(frame, bg=PANEL_COLOR)
             row.pack(fill=tk.X)
@@ -408,14 +566,30 @@ class FloatingWindow(tk.Toplevel):
                 bg=PANEL_COLOR,
                 anchor="w",
             ).pack(side=tk.LEFT)
-            tk.Label(
+            amount_label = tk.Label(
                 row,
                 text=f"¥ {item['amount']:,.2f}",
                 font=("Segoe UI", 8),
                 fg=VALUE_COLOR,
                 bg=PANEL_COLOR,
                 anchor="e",
-            ).pack(side=tk.RIGHT)
+            )
+            amount_label.pack(side=tk.RIGHT)
+            amount_labels.append(amount_label)
+        self._detail_rows[key] = {"signature": signature, "amount_labels": amount_labels}
+        return True
+
+    def _draw_resize_handle(self):
+        if not hasattr(self, "_resize_handle"):
+            return
+        c = self._resize_handle
+        c.delete("all")
+        w, h = 20, 20
+        dot_color = BORDER_COLOR
+        r = 2
+        positions = [(14, 14), (10, 14), (14, 10), (10, 10), (6, 14), (14, 6)]
+        for x, y in positions:
+            c.create_oval(x - r, y - r, x + r, y + r, fill=dot_color, outline="")
 
     def _draw_opacity_slider(self):
         if not hasattr(self, "_opacity_slider"):
@@ -470,6 +644,7 @@ class FloatingWindow(tk.Toplevel):
         return max(MIN_HEIGHT, min(MAX_HEIGHT, int(height)))
 
     def _move_resize(self, x=None, y=None, width=None, height=None):
+        previous_size = (self._window_width, self._window_height)
         if width is not None:
             self._window_width = self._clamp_width(width)
         if height is not None:
@@ -482,10 +657,64 @@ class FloatingWindow(tk.Toplevel):
             self._window_x = 0
         if self._window_y is None:
             self._window_y = 0
-        geometry = f"{self._window_width}x{self._window_height}+{self._window_x}+{self._window_y}"
-        self._bg_window.geometry(geometry)
-        self.geometry(geometry)
-        self._stack_windows()
+        self._window_x, self._window_y = self._clamp_position(self._window_x, self._window_y)
+
+        # bg_window is larger by SHADOW_SIZE on each side, offset accordingly
+        s = SHADOW_SIZE
+        bg_w = self._window_width + s * 2
+        bg_h = self._window_height + s * 2
+        bg_x = self._window_x - s
+        bg_y = self._window_y - s
+        self._bg_window.geometry(self._format_geometry(bg_w, bg_h, bg_x, bg_y))
+        self.geometry(self._format_geometry(
+            self._window_width,
+            self._window_height,
+            self._window_x,
+            self._window_y,
+        ))
+        if previous_size != (self._window_width, self._window_height):
+            self._apply_rounded_region()
+
+    def _apply_rounded_region(self):
+        size = (self._window_width, self._window_height)
+        if self._rounded_size == size:
+            return
+        try:
+            hwnd = ctypes.windll.user32.GetAncestor(self.winfo_id(), 2) or self.winfo_id()
+            diameter = WINDOW_RADIUS * 2
+            region = ctypes.windll.gdi32.CreateRoundRectRgn(
+                0,
+                0,
+                self._window_width + 1,
+                self._window_height + 1,
+                diameter,
+                diameter,
+            )
+            ctypes.windll.user32.SetWindowRgn(hwnd, region, True)
+            self._rounded_size = size
+        except Exception:
+            pass
+
+    def _clamp_position(self, x, y):
+        try:
+            user32 = ctypes.windll.user32
+            left = user32.GetSystemMetrics(76)   # SM_XVIRTUALSCREEN
+            top = user32.GetSystemMetrics(77)    # SM_YVIRTUALSCREEN
+            width = user32.GetSystemMetrics(78)  # SM_CXVIRTUALSCREEN
+            height = user32.GetSystemMetrics(79) # SM_CYVIRTUALSCREEN
+        except Exception:
+            left = top = 0
+            width = self.winfo_screenwidth()
+            height = self.winfo_screenheight()
+        right = left + max(width, self._window_width)
+        bottom = top + max(height, self._window_height)
+        return (
+            max(left, min(int(x), right - self._window_width)),
+            max(top, min(int(y), bottom - self._window_height)),
+        )
+
+    def _format_geometry(self, width, height, x, y):
+        return f"{width}x{height}{x:+d}{y:+d}"
 
     def _apply_size(self, width=None, height=None):
         self._move_resize(width=width, height=height)
@@ -495,13 +724,14 @@ class FloatingWindow(tk.Toplevel):
         value_font = tkfont.Font(font=self._value_label.cget("font"))
         title_font = tkfont.Font(font=self._label.cget("font"))
         status_font = tkfont.Font(font=self._status.cget("font"))
+        status_dot_font = tkfont.Font(font=self._status_dot.cget("font"))
 
         value_width = value_font.measure(self._value_label.cget("text"))
         title_width = (
-            self._drag_handle.winfo_reqwidth()
-            + title_font.measure(self._label.cget("text"))
+            title_font.measure(self._label.cget("text"))
+            + status_dot_font.measure(self._status_dot.cget("text"))
             + status_font.measure(self._status.cget("text"))
-            + 22
+            + 25
         )
         overview_width = 0
         if self._overview_open:
@@ -512,36 +742,52 @@ class FloatingWindow(tk.Toplevel):
         chrome_width = 4 + 14 + 10 + 112 + 2 + 30
         return self._clamp_width(max(value_width, title_width, overview_width) + chrome_width)
 
-    def _auto_fit_width(self):
+    def _auto_fit_width(self, force=False):
         if self._minimized:
             return
         if not self._layout_ready:
             return
+        now = time.monotonic()
+        if not force and now - self._last_auto_fit_at < 0.5:
+            return
+        self._last_auto_fit_at = now
         target_width = self._required_width()
-        if self._manual_width:
-            target_width = max(self._window_width, target_width)
         if abs(target_width - self._window_width) >= 8:
             self._apply_size(width=target_width)
 
     def _on_resize_start(self, event):
+        self._resize_active = True
+        self._drag_active = False
+        self.unbind_all("<B1-Motion>")
+        self.unbind_all("<ButtonRelease-1>")
         self._resize_x = event.x_root
         self._resize_y = event.y_root
         self._resize_width = self.winfo_width()
         self._resize_height = self.winfo_height()
+        self._resize_min_width = self._required_width()
+        return "break"
 
     def _on_resize_move(self, event):
         self._manual_width = True
         self._manual_height = True
         self._apply_size(
-            width=max(self._resize_width + event.x_root - self._resize_x, self._required_width()),
+            width=max(self._resize_width + event.x_root - self._resize_x, self._resize_min_width),
             height=self._resize_height + event.y_root - self._resize_y,
         )
+        return "break"
+
+    def _on_resize_end(self, _event=None):
+        self._resize_active = False
+        self._draw_bg(force=True)
+        self._stack_windows()
+        self._save_position()
+        return "break"
 
     def _reset_auto_size(self, _event=None):
         self._manual_width = False
         self._manual_height = False
         self._window_height = DEFAULT_HEIGHT
-        self._auto_fit_width()
+        self._auto_fit_width(force=True)
         self._apply_size(height=DEFAULT_HEIGHT)
 
     def _blend_color(self, foreground, opacity, background=PANEL_COLOR):
@@ -559,22 +805,55 @@ class FloatingWindow(tk.Toplevel):
                 pass
         return fallback
 
+    def _apply_theme(self, theme_name, save=True):
+        global PANEL_COLOR, BORDER_COLOR, VALUE_COLOR, TITLE_COLOR
+        global ACCENT_COLOR, BTN_FG, BTN_HOVER, BTN_CLOSE_HOVER, BTN_CLOSE_FG
+        colors = THEMES.get(theme_name, THEMES[DEFAULT_THEME])
+        self._theme_name = theme_name
+        self._theme_colors = colors
+        PANEL_COLOR = colors["panel"]
+        BORDER_COLOR = colors["border"]
+        VALUE_COLOR = colors["value"]
+        TITLE_COLOR = colors["title"]
+        ACCENT_COLOR = colors["accent"]
+        BTN_FG = colors["btn_fg"]
+        BTN_HOVER = colors["btn_hover"]
+        BTN_CLOSE_HOVER = colors["btn_close_hover"]
+        BTN_CLOSE_FG = colors["btn_close_fg"]
+
+        if save:
+            self.config.update_display("theme", theme_name)
+
+        if hasattr(self, "_main_frame"):
+            self.configure(bg=PANEL_COLOR)
+            self._refresh_panel_background(self._main_frame)
+            self._draw_resize_handle()
+        if hasattr(self, "_bg_window"):
+            self._draw_bg(force=True)
+
+    def _refresh_panel_background(self, widget):
+        try:
+            widget.configure(bg=PANEL_COLOR)
+        except tk.TclError:
+            pass
+        for child in widget.winfo_children():
+            self._refresh_panel_background(child)
+
     def _apply_display_settings(self, save=True):
         display = self.config.get_display()
-        self._background_opacity = self._clamp_float(display.get("opacity", self._background_opacity), 0.05, 1.0)
+        self._background_opacity = 1.0
         self._font_opacity = self._clamp_float(display.get("font_opacity", self._font_opacity), 0.15, 1.0)
         self._font_color = display.get("font_color", self._font_color)
 
-        self._bg_window.attributes("-alpha", self._background_opacity)
         self._make_background_click_through()
         self._draw_opacity_slider()
         effective_font_color = self._blend_color(self._font_color, self._font_opacity)
         self._label.configure(fg=self._blend_color(TITLE_COLOR, self._font_opacity))
         self._value_label.configure(fg=effective_font_color)
-        self._status.configure(fg=self._blend_color(ACCENT_COLOR, self._font_opacity))
-        for widget in (self._btn_settings, self._btn_minimize, self._resize_handle):
+        self._status_dot.configure(fg=STATUS_DOT_COLOR)
+        self._status.configure(fg=STATUS_TEXT_COLOR)
+        for widget in (self._btn_settings, self._btn_minimize):
             widget.configure(fg=self._blend_color(BTN_FG, self._font_opacity))
-        self._drag_handle.configure(fg="#3f4a56")
         if save:
             self.config.update_display("opacity", round(self._background_opacity, 2))
             self.config.update_display("font_opacity", round(self._font_opacity, 2))
@@ -586,9 +865,10 @@ class FloatingWindow(tk.Toplevel):
         for window in (self._bg_window, self):
             window.attributes("-topmost", self._always_on_top)
         self._stack_windows()
+        active_color = self._theme_colors.get("topmost_active", "#0a84ff")
         self._btn_topmost.configure(
             image=self._topmost_icon_on if self._always_on_top else self._topmost_icon_off,
-            fg="#f3c969" if self._always_on_top else BTN_FG,
+            fg=active_color if self._always_on_top else BTN_FG,
         )
         if save:
             self.config.update_display("always_on_top", self._always_on_top)
@@ -597,8 +877,7 @@ class FloatingWindow(tk.Toplevel):
         self.set_always_on_top(not self._always_on_top, save=True)
 
     def _set_background_opacity(self, opacity, save=True):
-        self._background_opacity = self._clamp_float(opacity, 0.05, 1.0)
-        self._bg_window.attributes("-alpha", self._background_opacity)
+        self._background_opacity = 1.0
         self._make_background_click_through()
         self._stack_windows()
         self._draw_opacity_slider()
@@ -616,7 +895,8 @@ class FloatingWindow(tk.Toplevel):
         effective_font_color = self._blend_color(self._font_color, self._font_opacity)
         self._label.configure(fg=self._blend_color(TITLE_COLOR, self._font_opacity))
         self._value_label.configure(fg=effective_font_color)
-        self._status.configure(fg=self._blend_color(ACCENT_COLOR, self._font_opacity))
+        self._status_dot.configure(fg=STATUS_DOT_COLOR)
+        self._status.configure(fg=STATUS_TEXT_COLOR)
 
     def _decrease_background_opacity(self):
         self._set_background_opacity(self._background_opacity - 0.1)
@@ -625,16 +905,37 @@ class FloatingWindow(tk.Toplevel):
         self._set_background_opacity(self._background_opacity + 0.1)
 
     def _on_drag_start(self, event):
+        if self._resize_active or event.widget is self._resize_handle:
+            return
         x = self._window_x if self._window_x is not None else self.winfo_x()
         y = self._window_y if self._window_y is not None else self.winfo_y()
         self._drag_x = event.x_root - x
         self._drag_y = event.y_root - y
+        self._drag_active = True
+        self.bind_all("<B1-Motion>", self._on_drag_move)
+        self.bind_all("<ButtonRelease-1>", self._on_drag_end)
 
     def _on_drag_move(self, event):
+        if not self._drag_active or self._resize_active:
+            return
         self._move_resize(x=event.x_root - self._drag_x, y=event.y_root - self._drag_y)
 
+    def _on_drag_end(self, _event=None):
+        if not self._drag_active:
+            return
+        self._drag_active = False
+        self.unbind_all("<B1-Motion>")
+        self.unbind_all("<ButtonRelease-1>")
+        self._save_position()
+
     def _restore_position(self):
-        self._center_on_screen()
+        display = self.config.get_display()
+        x = display.get("window_x")
+        y = display.get("window_y")
+        if x is None or y is None:
+            self._center_on_screen()
+            return
+        self._move_resize(x=x, y=y)
 
     def _center_on_screen(self):
         self.update_idletasks()
@@ -643,50 +944,50 @@ class FloatingWindow(tk.Toplevel):
         self._move_resize(x=x, y=y)
 
     def _finish_initial_layout(self):
-        self._center_on_screen()
         self._layout_ready = True
-        self._auto_fit_width()
-        self._center_on_screen()
+        self._auto_fit_width(force=True)
+        self._fit_height_to_content()
+        self._restore_position()
         self._make_background_click_through()
         self._stack_windows()
 
     def _save_position(self):
         try:
-            parts = self.geometry().split("+")
-            if len(parts) == 3:
-                x = self._window_x if self._window_x is not None else int(parts[1])
-                y = self._window_y if self._window_y is not None else int(parts[2])
-                self.config.update_display("window_x", x)
-                self.config.update_display("window_y", y)
-                self.config.update_display("window_width", self._window_width)
-                self.config.update_display("window_height", self._window_height)
-                self.config.update_display("manual_width", self._manual_width)
-                self.config.update_display("manual_height", self._manual_height)
-        except (ValueError, IndexError, tk.TclError):
+            if self._window_x is None or self._window_y is None:
+                return
+            self.config.update_display("window_x", self._window_x)
+            self.config.update_display("window_y", self._window_y)
+            self.config.update_display("window_width", self._window_width)
+            self.config.update_display("window_height", self._window_height)
+            self.config.update_display("manual_width", self._manual_width)
+            self.config.update_display("manual_height", self._manual_height)
+        except tk.TclError:
             pass
 
     def _tick(self):
         try:
             now = datetime.now()
-            target = self.calculator.get_daily_total(now)
-            self._displayed_value += (target - self._displayed_value) * 0.15
+            breakdown = self.calculator.get_daily_breakdown(now)
+            self._displayed_value = breakdown["net_total"]
             self._value_label.configure(text=f"¥ {self._displayed_value:,.2f}")
-            self._update_overview(now)
+            self._update_overview(breakdown)
             self._auto_fit_width()
         except (tk.TclError, RuntimeError):
             return
         self.after(50, self._tick)
 
-    def _update_overview(self, now):
+    def _update_overview(self, breakdown):
         if not self._overview_open:
             return
-        breakdown = self.calculator.get_daily_breakdown(now)
         self._income_summary["amount"].configure(text=f"¥ {breakdown['income_total']:,.2f}")
         self._expense_summary["amount"].configure(text=f"¥ {breakdown['expense_total']:,.2f}")
+        layout_changed = False
         if self._income_details_open:
-            self._render_detail_items(self._income_details_frame, breakdown["income_items"])
+            layout_changed |= self._render_detail_items(self._income_details_frame, breakdown["income_items"])
         if self._expense_details_open:
-            self._render_detail_items(self._expense_details_frame, breakdown["expense_items"])
+            layout_changed |= self._render_detail_items(self._expense_details_frame, breakdown["expense_items"])
+        if layout_changed:
+            self.after_idle(self._fit_height_to_content)
 
     def _open_settings(self):
         from ui.settings_dialog import SettingsDialog
@@ -706,7 +1007,7 @@ class FloatingWindow(tk.Toplevel):
         self.attributes("-topmost", True)
         self._apply_display_settings(save=False)
         self.calculator.rebuild(self.config.get_items())
-        self._auto_fit_width()
+        self._auto_fit_width(force=True)
 
     def _on_settings_destroy(self, event):
         if event.widget is self._settings_dialog:
@@ -747,7 +1048,7 @@ class FloatingWindow(tk.Toplevel):
 
     def refresh(self):
         """Called after settings change to update display immediately."""
-        self._auto_fit_width()
+        self._auto_fit_width(force=True)
 
     def reload_rates(self):
         """Reload calculator rates from config."""

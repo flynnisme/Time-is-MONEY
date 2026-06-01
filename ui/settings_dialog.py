@@ -2,25 +2,28 @@
 
 import re
 import tkinter as tk
+from datetime import datetime
 from tkinter import messagebox, ttk
 
-from config import ITEM_KINDS, ITEM_PERIODS
+from config import ITEM_KINDS, ITEM_PERIODS, ITEM_RANGE_TYPES
 
 
-BG = "#3f4a56"
-SURFACE = "#485563"
-CARD_BG = "#4f5d6c"
-CARD_BORDER = "#7d8fa3"
-FG = "#b5bec8"
-MUTED = "#d8c3a5"
-ENTRY_BG = "#3f4a56"
-ENTRY_FG = "#b5bec8"
-BTN_BG = "#7d8fa3"
-BTN_FG = "#3f4a56"
-BTN_HOVER = "#8fa0b2"
-BTN_DANGER = "#d8c3a5"
-HIGHLIGHT = "#a9bfa8"
-HIGHLIGHT_DARK = "#566b5d"
+BG = "#1c1c1e"
+SURFACE = "#2c2c2e"
+CARD_BG = "#2c2c2e"
+CARD_BORDER = "#48484a"
+FG = "#f5f5f7"
+MUTED = "#aeaeb2"
+ENTRY_BG = "#3a3a3c"
+ENTRY_FG = "#f5f5f7"
+BTN_BG = "#48484a"
+BTN_FG = "#f5f5f7"
+BTN_HOVER = "#636366"
+BTN_DANGER = "#ff453a"
+HIGHLIGHT = "#0a84ff"
+HIGHLIGHT_DARK = "#0a5abf"
+DEFAULT_WIDTH = 1120
+DEFAULT_HEIGHT = 720
 
 
 class SettingsDialog(tk.Toplevel):
@@ -43,8 +46,8 @@ class SettingsDialog(tk.Toplevel):
         self.title("设置 - 时间就是金钱")
         self.configure(bg=BG)
         self.resizable(True, True)
-        self.minsize(640, 500)
-        self.geometry("760x640")
+        self.minsize(980, 560)
+        self.geometry(f"{DEFAULT_WIDTH}x{DEFAULT_HEIGHT}")
 
         self.attributes("-topmost", True)
         self.update_idletasks()
@@ -52,7 +55,7 @@ class SettingsDialog(tk.Toplevel):
         self.focus_force()
         px, py = parent.winfo_x(), parent.winfo_y()
         pw, ph = parent.winfo_width(), parent.winfo_height()
-        sw, sh = 760, 640
+        sw, sh = DEFAULT_WIDTH, DEFAULT_HEIGHT
         self.geometry(f"+{px + (pw - sw) // 2}+{py + (ph - sh) // 2}")
 
         self._item_frames: list[dict] = []
@@ -90,8 +93,8 @@ class SettingsDialog(tk.Toplevel):
             "+ 添加项目",
             self._add_item,
             bg=HIGHLIGHT,
-            fg="#3f4a56",
-            active_bg="#b7cbb6",
+            fg="#ffffff",
+            active_bg="#409cff",
             bold=True,
         ).pack(side=tk.RIGHT)
 
@@ -99,15 +102,15 @@ class SettingsDialog(tk.Toplevel):
             header,
             "保存",
             self._on_save,
-            bg="#d8c3a5",
-            fg="#3f4a56",
-            active_bg="#e3d0b8",
+            bg="#0a84ff",
+            fg="#ffffff",
+            active_bg="#409cff",
             bold=True,
         ).pack(side=tk.RIGHT, padx=(0, 8))
 
         display_panel = tk.Frame(self, bg=SURFACE, padx=14, pady=12)
         display_panel.pack(fill=tk.X, padx=18, pady=(0, 12))
-        self._add_slider(display_panel, "背景透明度", self._background_opacity_var, self._on_display_change, 0)
+        self._add_theme_row(display_panel, 0)
         self._add_slider(display_panel, "字体透明度", self._font_opacity_var, self._on_display_change, 1)
         self._add_color_row(display_panel, 2)
         self._add_topmost_row(display_panel, 3)
@@ -144,8 +147,8 @@ class SettingsDialog(tk.Toplevel):
             "+ 添加项目",
             self._add_item,
             bg=HIGHLIGHT,
-            fg="#3f4a56",
-            active_bg="#b7cbb6",
+            fg="#ffffff",
+            active_bg="#409cff",
             bold=True,
         ).pack(side=tk.LEFT)
         self._make_button(footer, "取消", self._on_cancel).pack(side=tk.RIGHT, padx=(8, 0))
@@ -153,9 +156,9 @@ class SettingsDialog(tk.Toplevel):
             footer,
             "保存",
             self._on_save,
-            bg="#d8c3a5",
-            fg="#3f4a56",
-            active_bg="#e3d0b8",
+            bg="#0a84ff",
+            fg="#ffffff",
+            active_bg="#409cff",
             bold=True,
         ).pack(side=tk.RIGHT)
 
@@ -222,7 +225,7 @@ class SettingsDialog(tk.Toplevel):
 
         swatches = tk.Frame(parent, bg=SURFACE)
         swatches.grid(row=row, column=2, sticky="e", padx=(10, 0))
-        for color in ("#b5bec8", "#7d8fa3", "#d8c3a5", "#a9bfa8", "#3f4a56"):
+        for color in ("#f5f5f7", "#aeaeb2", "#0a84ff", "#30d158", "#ff9f0a"):
             tk.Label(
                 swatches,
                 bg=color,
@@ -235,6 +238,47 @@ class SettingsDialog(tk.Toplevel):
                 "<Button-1>",
                 lambda _event, c=color: self._pick_color(c),
             )
+
+    def _add_theme_row(self, parent, row):
+        tk.Label(
+            parent,
+            text="界面主题",
+            bg=SURFACE,
+            fg=FG,
+            font=("Microsoft YaHei UI", 10, "bold"),
+        ).grid(row=row, column=0, sticky="w", pady=4)
+
+        from ui.floating_window import THEMES
+        theme_names = {
+            "apple": "Apple",
+            "dark": "深色",
+            "light": "浅色",
+            "blue": "蓝色",
+            "warm": "暖色",
+        }
+        current_theme = self.config.get_display().get("theme", "dark")
+        self._theme_var = tk.StringVar(value=theme_names.get(current_theme, "深色"))
+        self._theme_keys = list(theme_names.keys())
+        self._theme_display = [theme_names[k] for k in self._theme_keys]
+
+        combo = ttk.Combobox(
+            parent,
+            textvariable=self._theme_var,
+            values=self._theme_display,
+            state="readonly",
+            width=10,
+        )
+        combo.grid(row=row, column=1, sticky="w", padx=(16, 0), pady=4)
+        combo.bind("<<ComboboxSelected>>", lambda _event: self._on_theme_change())
+
+    def _on_theme_change(self):
+        display_text = self._theme_var.get()
+        if display_text in self._theme_display:
+            idx = self._theme_display.index(display_text)
+            theme_key = self._theme_keys[idx]
+            self.parent._apply_theme(theme_key, save=True)
+            # Also update the floating window widget colors
+            self.parent._apply_display_settings(save=False)
 
     def _add_topmost_row(self, parent, row):
         tk.Label(
@@ -274,6 +318,13 @@ class SettingsDialog(tk.Toplevel):
             lightcolor=CARD_BORDER,
             darkcolor=CARD_BORDER,
             padding=4,
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", ENTRY_BG)],
+            foreground=[("readonly", ENTRY_FG)],
+            selectbackground=[("readonly", ENTRY_BG)],
+            selectforeground=[("readonly", ENTRY_FG)],
         )
         style.configure(
             "Vertical.TScrollbar",
@@ -330,7 +381,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _normalize_item(self, item: dict) -> tuple[str, str]:
         kind = item.get("kind")
-        period = item.get("period")
+        period = item.get("frequency", item.get("period"))
         if kind in ITEM_KINDS and period in ITEM_PERIODS:
             return kind, period
         legacy_type = item.get("type", "monthly_salary")
@@ -395,6 +446,37 @@ class SettingsDialog(tk.Toplevel):
 
         delete_btn.bind("<Button-1>", lambda _event, b=border: self._remove_card(b))
 
+        row2 = tk.Frame(card, bg=CARD_BG)
+        row2.pack(fill=tk.X, pady=(10, 0))
+        range_keys = list(ITEM_RANGE_TYPES.keys())
+        range_display = [ITEM_RANGE_TYPES[k] for k in range_keys]
+        range_type = item.get("range_type", "all")
+        range_var = tk.StringVar(value=ITEM_RANGE_TYPES.get(range_type, ITEM_RANGE_TYPES["all"]))
+        tk.Label(row2, text="日期范围", bg=CARD_BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Combobox(row2, textvariable=range_var, values=range_display, state="readonly", width=9).pack(side=tk.LEFT)
+        start_time_var = tk.StringVar(value=item.get("start_time", ""))
+        end_time_var = tk.StringVar(value=item.get("end_time", ""))
+        self._labeled_entry(row2, "生效开始", start_time_var, width=18, padx=(14, 0))
+        self._labeled_entry(row2, "生效结束", end_time_var, width=18, padx=(12, 0))
+
+        row3 = tk.Frame(card, bg=CARD_BG)
+        row3.pack(fill=tk.X, pady=(10, 0))
+        work_start_hour, work_start_minute = self._split_hour(item.get("work_start"))
+        work_end_hour, work_end_minute = self._split_hour(item.get("work_end"))
+        work_start_hour_var = tk.StringVar(value=work_start_hour)
+        work_start_minute_var = tk.StringVar(value=work_start_minute)
+        work_end_hour_var = tk.StringVar(value=work_end_hour)
+        work_end_minute_var = tk.StringVar(value=work_end_minute)
+        self._time_group(row3, "每日开始", work_start_hour_var, work_start_minute_var)
+        self._time_group(row3, "每日结束", work_end_hour_var, work_end_minute_var, padx=(12, 0))
+        tk.Label(
+            row3,
+            text="留空表示全天；生效时间格式：YYYY-MM-DD 或 YYYY-MM-DD HH:MM",
+            bg=CARD_BG,
+            fg=MUTED,
+            font=("Microsoft YaHei UI", 8),
+        ).pack(side=tk.LEFT, padx=(14, 0))
+
         self._item_frames.append(
             {
                 "frame": border,
@@ -408,6 +490,15 @@ class SettingsDialog(tk.Toplevel):
                 "name_var": name_var,
                 "amount_var": amount_var,
                 "enabled_var": enabled_var,
+                "range_var": range_var,
+                "range_keys": range_keys,
+                "range_display": range_display,
+                "start_time_var": start_time_var,
+                "end_time_var": end_time_var,
+                "work_start_hour_var": work_start_hour_var,
+                "work_start_minute_var": work_start_minute_var,
+                "work_end_hour_var": work_end_hour_var,
+                "work_end_minute_var": work_end_minute_var,
             }
         )
         self._update_scroll()
@@ -448,6 +539,33 @@ class SettingsDialog(tk.Toplevel):
             if variable is hour_var:
                 tk.Label(group, text=":", bg=parent["bg"], fg=MUTED, font=("Microsoft YaHei UI", 10, "bold")).pack(side=tk.LEFT, padx=2)
 
+    def _split_hour(self, value):
+        if value is None:
+            return "", ""
+        total_minutes = round(float(value) * 60)
+        return str(total_minutes // 60), f"{total_minutes % 60:02d}"
+
+    def _combine_hour(self, hour_text, minute_text):
+        hour_text = hour_text.strip()
+        minute_text = minute_text.strip()
+        if not hour_text and not minute_text:
+            return None
+        if not hour_text or not minute_text:
+            raise ValueError("小时和分钟必须同时填写")
+        hour = int(hour_text)
+        minute = int(minute_text)
+        if not 0 <= hour <= 24 or not 0 <= minute < 60:
+            raise ValueError("时间必须使用 0-24 小时和 0-59 分钟")
+        if hour == 24 and minute != 0:
+            raise ValueError("24 点仅支持 24:00")
+        return hour + minute / 60
+
+    def _normalize_datetime(self, value):
+        value = value.strip()
+        if not value:
+            return ""
+        return datetime.fromisoformat(value).isoformat()
+
     def _update_scroll(self):
         self._scroll_frame.update_idletasks()
         self._canvas.configure(scrollregion=self._canvas.bbox("all"))
@@ -483,15 +601,46 @@ class SettingsDialog(tk.Toplevel):
                 kind_idx = cd["kind_display"].index(kind_text) if kind_text in cd["kind_display"] else 0
                 kind = cd["kind_keys"][kind_idx]
                 period_text = cd["period_var"].get()
-                period_idx = cd["period_display"].index(period_text) if period_text in cd["period_display"] else 1
+                period_idx = (
+                    cd["period_display"].index(period_text)
+                    if period_text in cd["period_display"]
+                    else cd["period_keys"].index("month")
+                )
                 period = cd["period_keys"][period_idx]
+                range_text = cd["range_var"].get()
+                range_idx = cd["range_display"].index(range_text) if range_text in cd["range_display"] else 0
+                range_type = cd["range_keys"][range_idx]
+                start_time = self._normalize_datetime(cd["start_time_var"].get())
+                end_time = self._normalize_datetime(cd["end_time_var"].get())
+                if start_time and end_time and datetime.fromisoformat(start_time) > datetime.fromisoformat(end_time):
+                    raise ValueError("生效开始时间不能晚于结束时间")
+                work_start = self._combine_hour(
+                    cd["work_start_hour_var"].get(),
+                    cd["work_start_minute_var"].get(),
+                )
+                work_end = self._combine_hour(
+                    cd["work_end_hour_var"].get(),
+                    cd["work_end_minute_var"].get(),
+                )
                 item = {
                     "kind": kind,
-                    "period": period,
+                    "frequency": period,
+                    "range_type": range_type,
                     "name": name,
                     "amount": float(amount_str),
                     "enabled": cd["enabled_var"].get(),
                 }
+                if start_time:
+                    item["start_time"] = start_time
+                if end_time:
+                    item["end_time"] = end_time
+                if work_start is not None or work_end is not None:
+                    if work_start is None or work_end is None:
+                        raise ValueError("每日开始和每日结束必须同时填写")
+                    if not 0 <= work_start < work_end <= 24:
+                        raise ValueError("每日时间范围必须满足 0 <= 开始 < 结束 <= 24")
+                    item["work_start"] = work_start
+                    item["work_end"] = work_end
                 if cd["item_id"]:
                     item["id"] = cd["item_id"]
                 else:
@@ -515,10 +664,16 @@ class SettingsDialog(tk.Toplevel):
 
         self.config.data["items"] = items
         self.config.data.setdefault("display", {})
-        self.config.data["display"]["opacity"] = round(self._background_opacity_var.get() / 100, 2)
+        self.config.data["display"]["opacity"] = 1.0
         self.config.data["display"]["font_opacity"] = round(self._font_opacity_var.get() / 100, 2)
         self.config.data["display"]["font_color"] = color
         self.config.data["display"]["always_on_top"] = self._always_on_top_var.get()
+        # Save theme
+        if hasattr(self, "_theme_var"):
+            display_text = self._theme_var.get()
+            if display_text in self._theme_display:
+                idx = self._theme_display.index(display_text)
+                self.config.data["display"]["theme"] = self._theme_keys[idx]
         self.config.save()
         self.calculator.rebuild(self.config.get_items())
         self.parent._apply_display_settings(save=False)
