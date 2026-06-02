@@ -110,6 +110,24 @@ class EarningsCalculator:
             result[item_id] = rate
         return result
 
+    def get_current_rates(self, now: datetime | None = None) -> dict[str, float]:
+        """Return rates for items that are accruing money at this exact moment."""
+        if now is None:
+            now = datetime.now()
+        result = {}
+        for item in self._items:
+            if not item.get("enabled", True):
+                continue
+            if not _is_item_active(item, now):
+                continue
+            if not _is_participating_day(now.date(), item.get("range_type", "all")):
+                continue
+            if not _is_within_work_window(item, now):
+                continue
+            item_id = item.get("id", str(id(item)))
+            result[item_id] = _compute_rate(item, now)
+        return result
+
 
 # ── Active Range Check ───────────────────────────────────────────────
 
@@ -291,6 +309,23 @@ def _get_elapsed_work_seconds(item: dict, now: datetime, midnight: datetime) -> 
         return max(0.0, (effective_end - effective_start).total_seconds())
 
     return max(0.0, (effective_end - effective_start).total_seconds())
+
+
+def _is_within_work_window(item: dict, now: datetime) -> bool:
+    """Return whether an item is accumulating inside its optional daily window."""
+    work_start = item.get("work_start")
+    work_end = item.get("work_end")
+    if work_start is None or work_end is None:
+        return True
+    current_seconds = (
+        now.hour * SECONDS_PER_HOUR
+        + now.minute * SECONDS_PER_MINUTE
+        + now.second
+        + now.microsecond / 1_000_000
+    )
+    start_seconds = float(work_start) * SECONDS_PER_HOUR
+    end_seconds = float(work_end) * SECONDS_PER_HOUR
+    return start_seconds <= current_seconds < end_seconds
 
 
 # ── Compute Per-Second Rate ──────────────────────────────────────────

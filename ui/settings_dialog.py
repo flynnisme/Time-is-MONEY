@@ -9,14 +9,15 @@ from config import ITEM_KINDS, ITEM_PERIODS, ITEM_RANGE_TYPES
 
 
 BG = "#1c1c1e"
-SURFACE = "#2c2c2e"
+SURFACE = "#242426"
 CARD_BG = "#2c2c2e"
-CARD_BORDER = "#48484a"
+CARD_BORDER = "#3a3a3c"
 FG = "#f5f5f7"
 MUTED = "#aeaeb2"
+SUBTLE = "#8e8e93"
 ENTRY_BG = "#3a3a3c"
 ENTRY_FG = "#f5f5f7"
-BTN_BG = "#48484a"
+BTN_BG = "#3a3a3c"
 BTN_FG = "#f5f5f7"
 BTN_HOVER = "#636366"
 BTN_DANGER = "#ff453a"
@@ -39,7 +40,7 @@ class SettingsDialog(tk.Toplevel):
         self._original_font_color = display.get("font_color", "#d8c3a5")
         self._original_always_on_top = bool(display.get("always_on_top", True))
         self._background_opacity_var = tk.DoubleVar(value=self._original_background_opacity * 100)
-        self._font_opacity_var = tk.DoubleVar(value=self._original_font_opacity * 100)
+        self._font_opacity_var = tk.DoubleVar(value=(1.0 - self._original_font_opacity) * 100)
         self._font_color_var = tk.StringVar(value=self._original_font_color)
         self._always_on_top_var = tk.BooleanVar(value=self._original_always_on_top)
 
@@ -70,23 +71,25 @@ class SettingsDialog(tk.Toplevel):
         self._setup_styles()
 
         header = tk.Frame(self, bg=BG)
-        header.pack(fill=tk.X, padx=18, pady=(18, 10))
+        header.pack(fill=tk.X, padx=24, pady=(22, 12))
+        title_block = tk.Frame(header, bg=BG)
+        title_block.pack(side=tk.LEFT)
 
         tk.Label(
-            header,
+            title_block,
             text="收入与支出",
             bg=BG,
             fg=FG,
             font=("Microsoft YaHei UI", 18, "bold"),
-        ).pack(side=tk.LEFT)
+        ).pack(anchor="w")
 
         tk.Label(
-            header,
+            title_block,
             text="调整后会实时预览，保存后生效",
             bg=BG,
             fg=MUTED,
             font=("Microsoft YaHei UI", 9),
-        ).pack(side=tk.LEFT, padx=(12, 0), pady=(5, 0))
+        ).pack(anchor="w", pady=(3, 0))
 
         self._make_button(
             header,
@@ -108,15 +111,19 @@ class SettingsDialog(tk.Toplevel):
             bold=True,
         ).pack(side=tk.RIGHT, padx=(0, 8))
 
-        display_panel = tk.Frame(self, bg=SURFACE, padx=14, pady=12)
-        display_panel.pack(fill=tk.X, padx=18, pady=(0, 12))
+        self._section_title(self, "显示设置").pack(fill=tk.X, padx=24, pady=(0, 6))
+        display_border = tk.Frame(self, bg=CARD_BORDER)
+        display_border.pack(fill=tk.X, padx=24, pady=(0, 14))
+        display_panel = tk.Frame(display_border, bg=SURFACE, padx=16, pady=12)
+        display_panel.pack(fill=tk.X, padx=1, pady=1)
         self._add_theme_row(display_panel, 0)
         self._add_slider(display_panel, "字体透明度", self._font_opacity_var, self._on_display_change, 1)
         self._add_color_row(display_panel, 2)
         self._add_topmost_row(display_panel, 3)
 
         outer = tk.Frame(self, bg=BG)
-        outer.pack(fill=tk.BOTH, expand=True, padx=18, pady=(0, 12))
+        self._section_title(self, "收入与支出项目").pack(fill=tk.X, padx=24, pady=(0, 6))
+        outer.pack(fill=tk.BOTH, expand=True, padx=24, pady=(0, 12))
 
         self._canvas = tk.Canvas(outer, bg=BG, bd=0, highlightthickness=0)
         scrollbar = ttk.Scrollbar(outer, orient=tk.VERTICAL, command=self._canvas.yview)
@@ -139,7 +146,7 @@ class SettingsDialog(tk.Toplevel):
         self._canvas.bind_all("<MouseWheel>", _on_mousewheel)
         self.bind("<Destroy>", lambda _event: self._canvas.unbind_all("<MouseWheel>"))
 
-        footer = tk.Frame(self, bg=SURFACE, padx=18, pady=12)
+        footer = tk.Frame(self, bg=SURFACE, padx=24, pady=12)
         footer.pack(side=tk.BOTTOM, fill=tk.X)
 
         self._make_button(
@@ -169,7 +176,7 @@ class SettingsDialog(tk.Toplevel):
             bg=SURFACE,
             fg=FG,
             font=("Microsoft YaHei UI", 10, "bold"),
-        ).grid(row=row, column=0, sticky="w", pady=4)
+        ).grid(row=row, column=0, sticky="w", pady=6)
 
         value_label = tk.Label(
             parent,
@@ -183,7 +190,7 @@ class SettingsDialog(tk.Toplevel):
 
         scale = tk.Scale(
             parent,
-            from_=5 if label.startswith("背景") else 15,
+            from_=0,
             to=100,
             orient=tk.HORIZONTAL,
             variable=variable,
@@ -198,8 +205,18 @@ class SettingsDialog(tk.Toplevel):
             length=260,
             sliderrelief=tk.FLAT,
         )
-        scale.grid(row=row, column=1, sticky="ew", padx=(16, 0), pady=4)
+        scale.grid(row=row, column=1, sticky="ew", padx=(16, 0), pady=6)
         parent.grid_columnconfigure(1, weight=1)
+
+    def _section_title(self, parent, text):
+        return tk.Label(
+            parent,
+            text=text,
+            bg=BG,
+            fg=SUBTLE,
+            font=("Microsoft YaHei UI", 9, "bold"),
+            anchor="w",
+        )
 
     def _add_color_row(self, parent, row):
         tk.Label(
@@ -208,7 +225,7 @@ class SettingsDialog(tk.Toplevel):
             bg=SURFACE,
             fg=FG,
             font=("Microsoft YaHei UI", 10, "bold"),
-        ).grid(row=row, column=0, sticky="w", pady=4)
+        ).grid(row=row, column=0, sticky="w", pady=6)
 
         entry = tk.Entry(
             parent,
@@ -220,7 +237,7 @@ class SettingsDialog(tk.Toplevel):
             width=12,
             font=("Microsoft YaHei UI", 10),
         )
-        entry.grid(row=row, column=1, sticky="w", padx=(16, 0), pady=4, ipady=4)
+        entry.grid(row=row, column=1, sticky="w", padx=(16, 0), pady=6, ipady=4)
         entry.bind("<KeyRelease>", lambda _event: self._on_display_change())
 
         swatches = tk.Frame(parent, bg=SURFACE)
@@ -246,7 +263,7 @@ class SettingsDialog(tk.Toplevel):
             bg=SURFACE,
             fg=FG,
             font=("Microsoft YaHei UI", 10, "bold"),
-        ).grid(row=row, column=0, sticky="w", pady=4)
+        ).grid(row=row, column=0, sticky="w", pady=6)
 
         from ui.floating_window import THEMES
         theme_names = {
@@ -268,7 +285,7 @@ class SettingsDialog(tk.Toplevel):
             state="readonly",
             width=10,
         )
-        combo.grid(row=row, column=1, sticky="w", padx=(16, 0), pady=4)
+        combo.grid(row=row, column=1, sticky="w", padx=(16, 0), pady=6)
         combo.bind("<<ComboboxSelected>>", lambda _event: self._on_theme_change())
 
     def _on_theme_change(self):
@@ -287,7 +304,7 @@ class SettingsDialog(tk.Toplevel):
             bg=SURFACE,
             fg=FG,
             font=("Microsoft YaHei UI", 10, "bold"),
-        ).grid(row=row, column=0, sticky="w", pady=4)
+        ).grid(row=row, column=0, sticky="w", pady=6)
 
         tk.Checkbutton(
             parent,
@@ -300,7 +317,7 @@ class SettingsDialog(tk.Toplevel):
             activebackground=SURFACE,
             activeforeground=FG,
             font=("Microsoft YaHei UI", 10),
-        ).grid(row=row, column=1, sticky="w", padx=(16, 0), pady=4)
+        ).grid(row=row, column=1, sticky="w", padx=(16, 0), pady=6)
 
     def _setup_styles(self):
         style = ttk.Style(self)
@@ -348,8 +365,11 @@ class SettingsDialog(tk.Toplevel):
             font=("Microsoft YaHei UI", 10, "bold" if bold else "normal"),
             relief=tk.FLAT,
             bd=0,
-            padx=16,
-            pady=7,
+            padx=14,
+            pady=6,
+            highlightthickness=1,
+            highlightbackground=bg,
+            highlightcolor=active_bg,
             cursor="hand2",
         )
 
@@ -364,7 +384,7 @@ class SettingsDialog(tk.Toplevel):
         if value_label is not None:
             value_label.configure(text=f"{int(round(variable.get()))}%")
         background_opacity = max(0.05, min(1.0, self._background_opacity_var.get() / 100))
-        font_opacity = max(0.15, min(1.0, self._font_opacity_var.get() / 100))
+        font_opacity = max(0.0, min(1.0, 1.0 - self._font_opacity_var.get() / 100))
         color = self._font_color_var.get().strip()
         if self._valid_color(color):
             self.parent.set_font_style(color=color, opacity=font_opacity)
@@ -395,9 +415,9 @@ class SettingsDialog(tk.Toplevel):
 
     def _add_item_card(self, item: dict):
         border = tk.Frame(self._scroll_frame, bg=CARD_BORDER, bd=0, highlightthickness=0)
-        border.pack(fill=tk.X, padx=(0, 8), pady=6)
+        border.pack(fill=tk.X, padx=(0, 8), pady=5)
 
-        card = tk.Frame(border, bg=CARD_BG, bd=0, highlightthickness=0, padx=14, pady=12)
+        card = tk.Frame(border, bg=CARD_BG, bd=0, highlightthickness=0, padx=16, pady=13)
         card.pack(fill=tk.X, padx=1, pady=1)
 
         row1 = tk.Frame(card, bg=CARD_BG)
@@ -473,7 +493,7 @@ class SettingsDialog(tk.Toplevel):
             row3,
             text="留空表示全天；生效时间格式：YYYY-MM-DD 或 YYYY-MM-DD HH:MM",
             bg=CARD_BG,
-            fg=MUTED,
+            fg=SUBTLE,
             font=("Microsoft YaHei UI", 8),
         ).pack(side=tk.LEFT, padx=(14, 0))
 
@@ -516,6 +536,9 @@ class SettingsDialog(tk.Toplevel):
             relief=tk.FLAT,
             width=width,
             font=("Microsoft YaHei UI", 10),
+            highlightthickness=1,
+            highlightbackground=CARD_BORDER,
+            highlightcolor=HIGHLIGHT,
         )
         entry.pack(side=tk.LEFT, ipady=4)
         return entry
@@ -535,6 +558,9 @@ class SettingsDialog(tk.Toplevel):
                 width=3,
                 justify=tk.CENTER,
                 font=("Microsoft YaHei UI", 10),
+                highlightthickness=1,
+                highlightbackground=CARD_BORDER,
+                highlightcolor=HIGHLIGHT,
             ).pack(side=tk.LEFT, ipady=4)
             if variable is hour_var:
                 tk.Label(group, text=":", bg=parent["bg"], fg=MUTED, font=("Microsoft YaHei UI", 10, "bold")).pack(side=tk.LEFT, padx=2)
@@ -665,7 +691,7 @@ class SettingsDialog(tk.Toplevel):
         self.config.data["items"] = items
         self.config.data.setdefault("display", {})
         self.config.data["display"]["opacity"] = 1.0
-        self.config.data["display"]["font_opacity"] = round(self._font_opacity_var.get() / 100, 2)
+        self.config.data["display"]["font_opacity"] = round(1.0 - self._font_opacity_var.get() / 100, 2)
         self.config.data["display"]["font_color"] = color
         self.config.data["display"]["always_on_top"] = self._always_on_top_var.get()
         # Save theme

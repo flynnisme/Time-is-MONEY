@@ -92,6 +92,8 @@ BTN_CLOSE_HOVER = THEMES[DEFAULT_THEME]["btn_close_hover"]
 BTN_CLOSE_FG = THEMES[DEFAULT_THEME]["btn_close_fg"]
 
 TOPMOST_SVG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon", "置顶.svg")
+MONEY_BAG_SVG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon", "金钱袋.svg")
+CHART_SVG_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "icon", "今日净收益走势.svg")
 
 DEFAULT_WIDTH = 340
 MIN_WIDTH = 280
@@ -133,6 +135,9 @@ class FloatingWindow(tk.Toplevel):
         self._settings_dialog = None
         self._topmost_icon_on = None
         self._topmost_icon_off = None
+        self._money_bag_icon = None
+        self._chart_icon = None
+        self._chart_window = None
         self._overview_open = False
         self._income_details_open = False
         self._expense_details_open = False
@@ -142,7 +147,7 @@ class FloatingWindow(tk.Toplevel):
         display = self.config.get_display()
         self._theme_name = display.get("theme", DEFAULT_THEME)
         self._background_opacity = 1.0
-        self._font_opacity = self._clamp_float(display.get("font_opacity", 1.0), 0.15, 1.0)
+        self._font_opacity = self._clamp_float(display.get("font_opacity", 1.0), 0.0, 1.0)
         self._font_color = display.get("font_color", VALUE_COLOR)
         self._always_on_top = bool(display.get("always_on_top", True))
         self._manual_width = bool(display.get("manual_width", False))
@@ -288,24 +293,23 @@ class FloatingWindow(tk.Toplevel):
         self._main_frame.pack(fill=tk.BOTH, expand=True)
         self._bind_drag(self._main_frame)
 
-        controls = tk.Frame(self._main_frame, bg=PANEL_COLOR)
-        controls.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 6), pady=(6, 5))
-        top_controls = tk.Frame(controls, bg=PANEL_COLOR)
-        top_controls.pack(side=tk.TOP)
-        bottom_controls = tk.Frame(controls, bg=PANEL_COLOR)
-        bottom_controls.pack(side=tk.BOTTOM, anchor="se")
+        right_controls = tk.Frame(self._main_frame, bg=PANEL_COLOR)
+        right_controls.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 6), pady=(6, 5))
+        right_top_controls = tk.Frame(right_controls, bg=PANEL_COLOR)
+        right_top_controls.pack(side=tk.TOP, anchor="ne")
+        right_bottom_controls = tk.Frame(right_controls, bg=PANEL_COLOR)
+        right_bottom_controls.pack(side=tk.BOTTOM, anchor="se", pady=(4, 0))
 
         self._load_topmost_icons()
         self._btn_topmost = self._make_button(
-            top_controls,
+            right_top_controls,
             "",
             self._toggle_always_on_top,
             image=self._topmost_icon_on,
         )
-        self._btn_settings = self._make_button(bottom_controls, "⚙", self._open_settings)
-        self._btn_minimize = self._make_button(top_controls, "−", self._minimize)
+        self._btn_minimize = self._make_button(right_top_controls, "−", self._minimize)
         self._btn_close = self._make_button(
-            top_controls,
+            right_top_controls,
             "×",
             self._on_close,
             hover_bg=BTN_CLOSE_HOVER,
@@ -314,10 +318,27 @@ class FloatingWindow(tk.Toplevel):
         self._btn_topmost.pack(side=tk.LEFT, padx=1)
         self._btn_minimize.pack(side=tk.LEFT, padx=1)
         self._btn_close.pack(side=tk.LEFT, padx=1)
+
+        self._load_money_bag_icon()
+        self._load_chart_icon()
+        self._btn_settings = self._make_button(right_bottom_controls, "⚙", self._open_settings)
         self._btn_settings.pack(side=tk.LEFT, padx=1)
+        if self._chart_icon is not None:
+            self._btn_chart = tk.Label(
+                right_bottom_controls,
+                image=self._chart_icon,
+                bg=PANEL_COLOR,
+                fg=BTN_FG,
+                cursor="hand2",
+                padx=2,
+            )
+            self._btn_chart.pack(side=tk.LEFT, padx=1)
+            self._btn_chart.bind("<Button-1>", lambda _event: self._open_chart())
+            self._btn_chart.bind("<Enter>", lambda _event: self._btn_chart.configure(bg=BTN_HOVER))
+            self._btn_chart.bind("<Leave>", lambda _event: self._btn_chart.configure(bg=PANEL_COLOR))
 
         self._resize_handle = tk.Canvas(
-            top_controls,
+            right_bottom_controls,
             width=20, height=20,
             bg=PANEL_COLOR,
             highlightthickness=0, bd=0,
@@ -621,6 +642,31 @@ class FloatingWindow(tk.Toplevel):
         self._topmost_icon_on = self._make_pin_icon("#d8c3a5")
         self._topmost_icon_off = self._make_pin_icon("#b5bec8")
 
+    def _load_money_bag_icon(self):
+        if not os.path.exists(MONEY_BAG_SVG_PATH):
+            return
+        image = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        color = DEFAULT_VALUE_COLOR
+        draw.rounded_rectangle((5, 2, 13, 5), radius=2, fill=color)
+        draw.rounded_rectangle((3, 5, 15, 16), radius=4, fill=color)
+        draw.line((6, 9, 12, 9), fill=PANEL_COLOR, width=1)
+        draw.line((9, 7, 9, 14), fill=PANEL_COLOR, width=1)
+        draw.line((6, 12, 12, 12), fill=PANEL_COLOR, width=1)
+        self._money_bag_icon = ImageTk.PhotoImage(image)
+
+    def _load_chart_icon(self):
+        """Create a theme-colored compact rendering of the chart SVG asset."""
+        if not os.path.exists(CHART_SVG_PATH):
+            return
+        image = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        color = self._theme_colors.get("btn_fg", BTN_FG)
+        draw.line((2, 14, 7, 9, 10, 11, 16, 4), fill=color, width=2, joint="curve")
+        draw.line((12, 4, 16, 4, 16, 8), fill=color, width=2)
+        draw.line((3, 4, 9, 4), fill=color, width=2)
+        self._chart_icon = ImageTk.PhotoImage(image)
+
     def _make_pin_icon(self, color):
         image = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
@@ -828,8 +874,13 @@ class FloatingWindow(tk.Toplevel):
             self.configure(bg=PANEL_COLOR)
             self._refresh_panel_background(self._main_frame)
             self._draw_resize_handle()
+            self._load_chart_icon()
+            if hasattr(self, "_btn_chart"):
+                self._btn_chart.configure(image=self._chart_icon)
         if hasattr(self, "_bg_window"):
             self._draw_bg(force=True)
+        if self._chart_window is not None and self._chart_window.winfo_exists():
+            self._chart_window.apply_theme(colors)
 
     def _refresh_panel_background(self, widget):
         try:
@@ -842,7 +893,7 @@ class FloatingWindow(tk.Toplevel):
     def _apply_display_settings(self, save=True):
         display = self.config.get_display()
         self._background_opacity = 1.0
-        self._font_opacity = self._clamp_float(display.get("font_opacity", self._font_opacity), 0.15, 1.0)
+        self._font_opacity = self._clamp_float(display.get("font_opacity", self._font_opacity), 0.0, 1.0)
         self._font_color = display.get("font_color", self._font_color)
 
         self._make_background_click_through()
@@ -850,8 +901,8 @@ class FloatingWindow(tk.Toplevel):
         effective_font_color = self._blend_color(self._font_color, self._font_opacity)
         self._label.configure(fg=self._blend_color(TITLE_COLOR, self._font_opacity))
         self._value_label.configure(fg=effective_font_color)
-        self._status_dot.configure(fg=STATUS_DOT_COLOR)
-        self._status.configure(fg=STATUS_TEXT_COLOR)
+        self._status_dot.configure(fg=self._blend_color(STATUS_DOT_COLOR, self._font_opacity))
+        self._status.configure(fg=self._blend_color(STATUS_TEXT_COLOR, self._font_opacity))
         for widget in (self._btn_settings, self._btn_minimize):
             widget.configure(fg=self._blend_color(BTN_FG, self._font_opacity))
         if save:
@@ -870,6 +921,8 @@ class FloatingWindow(tk.Toplevel):
             image=self._topmost_icon_on if self._always_on_top else self._topmost_icon_off,
             fg=active_color if self._always_on_top else BTN_FG,
         )
+        if self._chart_window is not None and self._chart_window.winfo_exists():
+            self._chart_window.set_always_on_top(self._always_on_top)
         if save:
             self.config.update_display("always_on_top", self._always_on_top)
 
@@ -891,12 +944,12 @@ class FloatingWindow(tk.Toplevel):
         if color is not None:
             self._font_color = color
         if opacity is not None:
-            self._font_opacity = self._clamp_float(opacity, 0.15, 1.0)
+            self._font_opacity = self._clamp_float(opacity, 0.0, 1.0)
         effective_font_color = self._blend_color(self._font_color, self._font_opacity)
         self._label.configure(fg=self._blend_color(TITLE_COLOR, self._font_opacity))
         self._value_label.configure(fg=effective_font_color)
-        self._status_dot.configure(fg=STATUS_DOT_COLOR)
-        self._status.configure(fg=STATUS_TEXT_COLOR)
+        self._status_dot.configure(fg=self._blend_color(STATUS_DOT_COLOR, self._font_opacity))
+        self._status.configure(fg=self._blend_color(STATUS_TEXT_COLOR, self._font_opacity))
 
     def _decrease_background_opacity(self):
         self._set_background_opacity(self._background_opacity - 0.1)
@@ -1009,6 +1062,20 @@ class FloatingWindow(tk.Toplevel):
         self.calculator.rebuild(self.config.get_items())
         self._auto_fit_width(force=True)
 
+    def _open_chart(self):
+        from ui.today_net_income_chart import TodayNetIncomeChart
+
+        if self._chart_window is not None and self._chart_window.winfo_exists():
+            self._chart_window.lift()
+            self._chart_window.focus_force()
+            return
+        self._chart_window = TodayNetIncomeChart(
+            self,
+            self.calculator,
+            self._theme_colors,
+            always_on_top=self._always_on_top,
+        )
+
     def _on_settings_destroy(self, event):
         if event.widget is self._settings_dialog:
             self._settings_dialog = None
@@ -1042,6 +1109,8 @@ class FloatingWindow(tk.Toplevel):
 
     def _on_close(self):
         self._save_position()
+        if self._chart_window is not None and self._chart_window.winfo_exists():
+            self._chart_window.close()
         self._bg_window.destroy()
         self.destroy()
         self.master.destroy()

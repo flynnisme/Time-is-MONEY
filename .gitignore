@@ -11,3 +11,11 @@ data/config.json
 venv/
 .venv/
 env/
+
+# Local assistant, debug, and packaging artifacts
+.qwen/
+debug_flet.py
+main_flet.py
+test_flet.py
+test_flet2.py
+*.spec

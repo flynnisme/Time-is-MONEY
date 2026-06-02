@@ -16,6 +16,7 @@ from calculator import (
     _get_period_range,
     _get_elapsed_work_seconds,
     _get_daily_work_seconds,
+    _is_within_work_window,
     _is_item_active,
     _is_workday,
     _is_holiday,
@@ -324,6 +325,18 @@ class TestGetElapsedWorkSeconds(unittest.TestCase):
 
 # ── _compute_rate ────────────────────────────────────────────────────
 
+class TestIsWithinWorkWindow(unittest.TestCase):
+    def test_item_without_work_hours_is_always_current(self):
+        self.assertTrue(_is_within_work_window({}, datetime(2024, 1, 15, 23, 0)))
+
+    def test_item_is_current_only_inside_work_hours(self):
+        item = {"work_start": 9.0, "work_end": 17.0}
+        self.assertFalse(_is_within_work_window(item, datetime(2024, 1, 15, 8, 59)))
+        self.assertTrue(_is_within_work_window(item, datetime(2024, 1, 15, 9, 0)))
+        self.assertTrue(_is_within_work_window(item, datetime(2024, 1, 15, 16, 59)))
+        self.assertFalse(_is_within_work_window(item, datetime(2024, 1, 15, 17, 0)))
+
+
 class TestComputeRate(unittest.TestCase):
     def test_daily_income(self):
         item = {
@@ -583,6 +596,34 @@ class TestEarningsCalculator(unittest.TestCase):
         rates = self.calc.get_active_rates(now)
         self.assertIn("sal", rates)
         self.assertGreater(rates["sal"], 0)
+
+    def test_current_rates_respect_work_hours(self):
+        item = {
+            "id": "salary",
+            "kind": "income",
+            "frequency": "day",
+            "range_type": "all",
+            "amount": 80,
+            "enabled": True,
+            "work_start": 9.0,
+            "work_end": 17.0,
+        }
+        self.calc.rebuild([item], datetime(2024, 1, 15, 12, 0))
+        self.assertEqual(self.calc.get_current_rates(datetime(2024, 1, 15, 8, 0)), {})
+        self.assertGreater(self.calc.get_current_rates(datetime(2024, 1, 15, 12, 0))["salary"], 0)
+        self.assertEqual(self.calc.get_current_rates(datetime(2024, 1, 15, 18, 0)), {})
+
+    def test_current_rates_keep_negative_expense_rate(self):
+        now = datetime(2024, 1, 15, 12, 0)
+        self.calc.rebuild([{
+            "id": "rent",
+            "kind": "expense",
+            "frequency": "day",
+            "range_type": "all",
+            "amount": 86.4,
+            "enabled": True,
+        }], now)
+        self.assertAlmostEqual(self.calc.get_current_rates(now)["rent"], -0.001, places=8)
 
     def test_effective_range_mid_month(self):
         """Item starts Jan 15, so rate is higher (fewer days to spread amount)."""
